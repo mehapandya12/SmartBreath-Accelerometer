@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartBreath</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --accent: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 20px 16px 60px;
+  }
+  .app { width: 100%; max-width: 420px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.3px; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .brand-mark {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #38bdf8, #22c55e);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+  }
+
+  .card {
+    background: var(--card);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 16px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  }
+
+  button {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--accent);
+    color: #0f172a;
+  }
+  button:disabled { opacity: 0.5; }
+  button.stop { background: var(--red); color: white; }
+
+  .status-badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 14px;
+    margin-bottom: 6px;
+  }
+  .status-regular { background: rgba(34,197,94,0.15); color: var(--green); }
+  .status-irregular { background: rgba(239,68,68,0.15); color: var(--red); }
+  .status-waiting { background: rgba(148,163,184,0.15); color: var(--muted); }
+
+  .reason { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+  .metrics { display: flex; gap: 12px; margin-top: 14px; }
+  .metric { flex: 1; background: #0f172a; border-radius: 10px; padding: 10px; text-align: center; }
+  .metric .value { font-size: 22px; font-weight: 700; }
+  .metric .label { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  canvas { width: 100%; height: 120px; border-radius: 10px; background: #0f172a; }
+
+  .log {
+    font-size: 12px;
+    color: var(--muted);
+    max-height: 90px;
+    overflow-y: auto;
+    font-family: monospace;
+    line-height: 1.6;
+  }
+
+  .instructions {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .instructions b { color: var(--text); }
+
+  .footer-note {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 10px;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand">
+    <div class="brand-mark">🫁</div>
+    <div>
+      <h1>SmartBreath</h1>
+      <div class="subtitle">Know your breath. In real time.</div>
+    </div>
+  </div>
+
+  <div class="card instructions">
+    <b>How to use:</b> Lay your phone flat against your chest or upper abdomen
+    (screen facing away from you, held in place by your hand or waistband).
+    Tap Start, breathe normally for at least 20–30 seconds, and SmartBreath
+    will detect your breathing pattern in real time. Try holding your breath
+    or breathing irregularly to see how detection responds.
+  </div>
+
+  <div class="card" style="text-align:center;">
+    <button id="startBtn">Start Monitoring</button>
+  </div>
+
+  <div class="card">
+    <div id="statusBadge" class="status-badge status-waiting">Waiting for data…</div>
+    <div id="reasonText" class="reason">Start monitoring to begin classification.</div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="value" id="bpmValue">--</div>
+        <div class="label">Breaths / min</div>
+      </div>
+      <div class="metric">
+        <div class="value" id="peakCount">0</div>
+        <div class="label">Breaths detected</div>
+      </div>
+      <div class="metric">
+        <div class="value" id="variabilityValue">--</div>
+        <div class="label">Interval deviation</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <canvas id="signalCanvas"></canvas>
+  </div>
+
+  <div class="card" id="summaryCard" style="display:none;">
+    <div style="font-weight:700; font-size:15px; margin-bottom:10px;">Session Summary</div>
+    <div id="summaryHeadline" class="status-badge" style="margin-bottom:8px;"></div>
+    <div id="summaryDetail" class="reason" style="margin-bottom:14px;"></div>
+    <div class="metrics">
+      <div class="metric">
+        <div class="value" id="summaryDuration">--</div>
+        <div class="label">Duration</div>
+      </div>
+      <div class="metric">
+        <div class="value" id="summaryAvgBpm">--</div>
+        <div class="label">Avg bpm</div>
+      </div>
+      <div class="metric">
+        <div class="value" id="summaryIrregularPct">--</div>
+        <div class="label">% irregular</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="log" id="logBox">Log will appear here…</div>
+  </div>
+
+  <div class="footer-note">
+    Classification thresholds (eupnea 12–20 bpm, bradypnea &lt;12 bpm,
+    tachypnea &gt;20 bpm, apnea = no movement) follow definitions from
+    Porter &amp; Graham, "Abnormal Respirations," StatPearls (NCBI Bookshelf,
+    NBK470309). This is a prototype for educational/demo purposes only —
+    not a medical device and not diagnostic.
+  </div>
+</div>
+
+<script>
+// =========================================================================
+// CONFIG — tune these against your own recorded test data
+// =========================================================================
+const CONFIG = {
+  filterAlpha: 0.15,          // low-pass smoothing factor (lower = smoother, slower)
+  minPeakDistanceMs: 1500,    // refractory period between detected breaths (~40bpm max)
+  peakDetectWindow: 5,        // samples on each side to confirm a local max
+  rollingWindowBreaths: 5,    // how many recent breaths used for variability calc
+  variabilityThreshold: 0.30, // 30%+ deviation from rolling average = irregular
+  apneaTimeoutMs: 10000,      // no detected breath for this long = possible apnea
+  minSignalAmplitude: 0.05    // ignore peaks smaller than this (raw noise floor, m/s^2)
+};
+
+// Clinical thresholds — StatPearls, "Abnormal Respirations" (NBK470309)
+const CLINICAL = {
+  bradypneaBelow: 12, // breaths/min
+  tachypneaAbove: 20  // breaths/min
+};
+
+// =========================================================================
+// STATE
+// =========================================================================
+let rawBuffer = [];       // { t, value }
+let filteredBuffer = [];  // { t, value }
+let peaks = [];           // { t, value }
+let lastPeakCheckIndex = 0;
+let monitoring = false;
+let lastMotionTime = null;
+let smoothedPrev = null;
+let apneaTimer = null;
+
+// Session-level stats, used to build the summary shown after Stop
+let session = {
+  startTime: null,
+  bpmReadings: [],
+  regularEvals: 0,
+  irregularEvals: 0
+};
+
+const summaryCard = document.getElementById('summaryCard');
+const summaryHeadline = document.getElementById('summaryHeadline');
+const summaryDetail = document.getElementById('summaryDetail');
+const summaryDuration = document.getElementById('summaryDuration');
+const summaryAvgBpm = document.getElementById('summaryAvgBpm');
+const summaryIrregularPct = document.getElementById('summaryIrregularPct');
+
+const startBtn = document.getElementById('startBtn');
+const statusBadge = document.getElementById('statusBadge');
+const reasonText = document.getElementById('reasonText');
+const bpmValue = document.getElementById('bpmValue');
+const peakCountEl = document.getElementById('peakCount');
+const variabilityValueEl = document.getElementById('variabilityValue');
+const logBox = document.getElementById('logBox');
+const canvas = document.getElementById('signalCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width = canvas.clientWidth * devicePixelRatio;
+  canvas.height = canvas.clientHeight * devicePixelRatio;
+}
+window.addEventListener('resize', resizeCanvas);
+
+function log(msg) {
+  const time = new Date().toLocaleTimeString();
+  logBox.innerHTML = `[${time}] ${msg}<br>` + logBox.innerHTML;
+}
+
+// =========================================================================
+// SENSOR SETUP
+// =========================================================================
+async function startMonitoring() {
+  // iOS 13+ requires explicit permission
+  if (typeof DeviceMotionEvent !== 'undefined' &&
+      typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const state = await DeviceMotionEvent.requestPermission();
+      if (state !== 'granted') {
+        log('Motion permission denied.');
+        return;
+      }
+    } catch (err) {
+      log('Error requesting motion permission: ' + err.message);
+      return;
+    }
+  }
+
+  if (!window.DeviceMotionEvent) {
+    log('DeviceMotion not supported on this device/browser.');
+    return;
+  }
+
+  monitoring = true;
+  startBtn.textContent = 'Stop Monitoring';
+  startBtn.classList.add('stop');
+  resizeCanvas();
+
+  // Reset session state for a fresh check
+  rawBuffer = []; filteredBuffer = []; peaks = []; lastPeakCheckIndex = 0; smoothedPrev = null;
+  session = { startTime: Date.now(), bpmReadings: [], regularEvals: 0, irregularEvals: 0 };
+  summaryCard.style.display = 'none';
+  setStatus('waiting', 'Detecting your breathing pattern…');
+
+  window.addEventListener('devicemotion', handleMotion);
+  resetApneaTimer();
+  log('Monitoring started. Hold phone against chest.');
+}
+
+function stopMonitoring() {
+  monitoring = false;
+  startBtn.textContent = 'Start Monitoring';
+  startBtn.classList.remove('stop');
+  window.removeEventListener('devicemotion', handleMotion);
+  clearTimeout(apneaTimer);
+  log('Monitoring stopped.');
+  showSessionSummary();
+}
+
+function showSessionSummary() {
+  if (!session.startTime) return;
+
+  const durationSec = Math.round((Date.now() - session.startTime) / 1000);
+  const totalEvals = session.regularEvals + session.irregularEvals;
+  const irregularPct = totalEvals > 0 ? Math.round((session.irregularEvals / totalEvals) * 100) : 0;
+  const avgBpm = session.bpmReadings.length > 0
+    ? (session.bpmReadings.reduce((a, b) => a + b, 0) / session.bpmReadings.length).toFixed(1)
+    : '--';
+
+  summaryDuration.textContent = durationSec + 's';
+  summaryAvgBpm.textContent = avgBpm;
+  summaryIrregularPct.textContent = irregularPct + '%';
+
+  if (peaks.length < 2) {
+    summaryHeadline.className = 'status-badge status-waiting';
+    summaryHeadline.textContent = 'Not Enough Data';
+    summaryDetail.textContent = 'Try again with the phone held more firmly against your chest for at least 20–30 seconds.';
+  } else if (irregularPct >= 40) {
+    summaryHeadline.className = 'status-badge status-irregular';
+    summaryHeadline.textContent = 'Irregular Breathing Detected';
+    summaryDetail.textContent = `Your breathing pattern was irregular for ${irregularPct}% of this session. Consider a slow breathing exercise, or check in with how you're feeling.`;
+  } else {
+    summaryHeadline.className = 'status-badge status-regular';
+    summaryHeadline.textContent = 'Mostly Regular Breathing';
+    summaryDetail.textContent = `Your breathing pattern was steady for ${100 - irregularPct}% of this session — nice and even.`;
+  }
+
+  summaryCard.style.display = 'block';
+}
+
+startBtn.addEventListener('click', () => {
+  if (!monitoring) startMonitoring();
+  else stopMonitoring();
+});
+
+// =========================================================================
+// MOTION HANDLER -> LOW-PASS FILTER -> PEAK DETECTION
+// =========================================================================
+function handleMotion(event) {
+  const acc = event.accelerationIncludingGravity;
+  if (!acc || acc.z === null) return;
+
+  const t = Date.now();
+  const rawValue = acc.z; // chest-facing axis; adjust to x/y if phone orientation differs
+
+  rawBuffer.push({ t, value: rawValue });
+  if (rawBuffer.length > 2000) rawBuffer.shift();
+
+  // Low-pass filter (exponential moving average)
+  const smoothed = smoothedPrev === null
+    ? rawValue
+    : CONFIG.filterAlpha * rawValue + (1 - CONFIG.filterAlpha) * smoothedPrev;
+  smoothedPrev = smoothed;
+
+  filteredBuffer.push({ t, value: smoothed });
+  if (filteredBuffer.length > 2000) filteredBuffer.shift();
+
+  checkForPeak();
+  drawSignal();
+}
+
+function checkForPeak() {
+  const w = CONFIG.peakDetectWindow;
+  const n = filteredBuffer.length;
+  const i = n - w - 1; // candidate index, needs 'w' samples after it to confirm
+  if (i < w) return;
+  if (i <= lastPeakCheckIndex) return;
+
+  const candidate = filteredBuffer[i];
+  let isPeak = true;
+
+  for (let k = i - w; k <= i + w; k++) {
+    if (k === i) continue;
+    if (filteredBuffer[k].value > candidate.value) { isPeak = false; break; }
+  }
+
+  if (isPeak) {
+    const amplitude = Math.abs(candidate.value - avgOfWindow(i, w * 2));
+    const tooCloseToLastPeak = peaks.length > 0 &&
+      (candidate.t - peaks[peaks.length - 1].t) < CONFIG.minPeakDistanceMs;
+
+    if (amplitude >= CONFIG.minSignalAmplitude && !tooCloseToLastPeak) {
+      peaks.push(candidate);
+      lastPeakCheckIndex = i;
+      resetApneaTimer();
+      evaluateBreathingPattern();
+    }
+  }
+}
+
+function avgOfWindow(centerIndex, span) {
+  const start = Math.max(0, centerIndex - span);
+  const end = Math.min(filteredBuffer.length - 1, centerIndex + span);
+  let sum = 0, count = 0;
+  for (let k = start; k <= end; k++) { sum += filteredBuffer[k].value; count++; }
+  return sum / count;
+}
+
+// =========================================================================
+// CLASSIFICATION LOGIC
+// Based on: Porter R, Graham DD. "Abnormal Respirations." StatPearls
+// (NCBI Bookshelf NBK470309, updated Dec 2025).
+//   - Eupnea (normal): 12-20 breaths/min, regular rhythm
+//   - Bradypnea: <12 breaths/min
+//   - Tachypnea: >20 breaths/min
+//   - Apnea: cessation of breathing
+// Rhythmic irregularity (clusters/pauses as in Biot or Cheyne-Stokes
+// patterns) is approximated here via breath-to-breath interval variability,
+// since a browser accelerometer cannot diagnose specific clinical subtypes.
+// =========================================================================
+function evaluateBreathingPattern() {
+  peakCountEl.textContent = peaks.length;
+
+  if (peaks.length < 2) {
+    setStatus('waiting', 'Waiting for at least 2 breaths to calculate rate…');
+    return;
+  }
+
+  const recentPeaks = peaks.slice(-CONFIG.rollingWindowBreaths - 1);
+  const intervals = [];
+  for (let i = 1; i < recentPeaks.length; i++) {
+    intervals.push(recentPeaks[i].t - recentPeaks[i - 1].t);
+  }
+
+  const avgIntervalMs = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+  const bpm = 60000 / avgIntervalMs;
+  bpmValue.textContent = bpm.toFixed(1);
+  session.bpmReadings.push(bpm);
+
+  // Variability of the most recent interval vs. rolling average
+  const lastInterval = intervals[intervals.length - 1];
+  const deviation = Math.abs(lastInterval - avgIntervalMs) / avgIntervalMs;
+  variabilityValueEl.textContent = (deviation * 100).toFixed(0) + '%';
+
+  const isBradypnea = bpm < CLINICAL.bradypneaBelow;
+  const isTachypnea = bpm > CLINICAL.tachypneaAbove;
+  const isVariable = deviation > CONFIG.variabilityThreshold && intervals.length >= CONFIG.rollingWindowBreaths;
+
+  if (isBradypnea) {
+    setStatus('irregular', `Bradypnea: rate below 12 breaths/min (StatPearls threshold).`);
+    log(`Irregular — bradypnea at ${bpm.toFixed(1)} bpm`);
+    session.irregularEvals++;
+  } else if (isTachypnea) {
+    setStatus('irregular', `Tachypnea: rate above 20 breaths/min (StatPearls threshold).`);
+    log(`Irregular — tachypnea at ${bpm.toFixed(1)} bpm`);
+    session.irregularEvals++;
+  } else if (isVariable) {
+    setStatus('irregular', `Irregular rhythm: last breath interval deviated ${(deviation*100).toFixed(0)}% from recent average.`);
+    log(`Irregular — interval deviation ${(deviation*100).toFixed(0)}%`);
+    session.irregularEvals++;
+  } else {
+    setStatus('regular', `Eupnea: rate and rhythm within normal resting range (12-20 bpm).`);
+    session.regularEvals++;
+  }
+}
+
+function resetApneaTimer() {
+  clearTimeout(apneaTimer);
+  if (!monitoring) return;
+  apneaTimer = setTimeout(() => {
+    setStatus('irregular', `Possible apnea: no chest movement detected for ${CONFIG.apneaTimeoutMs / 1000}s.`);
+    log('Irregular — possible apnea (no movement detected)');
+    session.irregularEvals++;
+  }, CONFIG.apneaTimeoutMs);
+}
+
+function setStatus(kind, reason) {
+  statusBadge.className = 'status-badge status-' + kind;
+  statusBadge.textContent = kind === 'regular' ? 'Regular Breathing'
+    : kind === 'irregular' ? 'Irregular Breathing'
+    : 'Waiting…';
+  reasonText.textContent = reason;
+}
+
+// =========================================================================
+// VISUALIZATION
+// =========================================================================
+function drawSignal() {
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const recent = filteredBuffer.slice(-150);
+  if (recent.length < 2) return;
+
+  const values = recent.map(p => p.value);
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = (max - min) || 1;
+
+  ctx.beginPath();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2 * devicePixelRatio;
+
+  recent.forEach((p, i) => {
+    const x = (i / (recent.length - 1)) * w;
+    const y = h - ((p.value - min) / range) * h * 0.8 - h * 0.1;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // mark peaks within view
+  ctx.fillStyle = '#22c55e';
+  peaks.slice(-20).forEach(peak => {
+    const idx = recent.findIndex(p => p.t === peak.t);
+    if (idx === -1) return;
+    const x = (idx / (recent.length - 1)) * w;
+    const y = h - ((peak.value - min) / range) * h * 0.8 - h * 0.1;
+    ctx.beginPath();
+    ctx.arc(x, y, 4 * devicePixelRatio, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+resizeCanvas();
+</script>
+</body>
+</html>
